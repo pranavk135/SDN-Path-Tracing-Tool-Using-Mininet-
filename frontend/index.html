@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SDN Path Tracer</title>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+    <style>
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root {
+            --bg:        #0d0d0f;
+            --surface:   #13131a;
+            --border:    #1e1e2e;
+            --accent:    #5eead4;
+            --accent2:   #818cf8;
+            --danger:    #f87171;
+            --warning:   #fbbf24;
+            --success:   #4ade80;
+            --text:      #e2e8f0;
+            --muted:     #64748b;
+            --mono:      'JetBrains Mono', monospace;
+            --sans:      'Inter', sans-serif;
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: var(--sans);
+            min-height: 100vh;
+            padding: 32px 24px;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(94,234,212,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(94,234,212,0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .wrap { max-width: 860px; margin: 0 auto; position: relative; z-index: 1; }
+
+        header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 32px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .logo {
+            width: 36px; height: 36px;
+            border: 1.5px solid var(--accent);
+            border-radius: 8px;
+            display: grid;
+            place-items: center;
+        }
+
+        .logo svg { width: 18px; height: 18px; stroke: var(--accent); fill: none; stroke-width: 1.8; }
+
+        h1 { font-family: var(--mono); font-size: 15px; font-weight: 500; letter-spacing: 0.05em; }
+
+        .badge {
+            margin-left: auto;
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--accent);
+            border: 1px solid var(--accent);
+            padding: 3px 8px;
+            border-radius: 4px;
+            opacity: 0.7;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 16px;
+        }
+
+        .card-label {
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--muted);
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            margin-bottom: 16px;
+        }
+
+        .controls-row {
+            display: flex;
+            gap: 12px;
+            align-items: flex-end;
+            flex-wrap: wrap;
+        }
+
+        .field { display: flex; flex-direction: column; gap: 6px; }
+
+        .field label {
+            font-family: var(--mono);
+            font-size: 10px;
+            color: var(--muted);
+            letter-spacing: 0.08em;
+        }
+
+        select {
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-family: var(--mono);
+            font-size: 12px;
+            outline: none;
+            cursor: pointer;
+            transition: border-color 0.2s;
+            min-width: 160px;
+        }
+
+        select:focus { border-color: var(--accent); }
+
+        .btn {
+            padding: 8px 18px;
+            border-radius: 6px;
+            border: none;
+            font-family: var(--mono);
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: opacity 0.15s, transform 0.1s;
+            letter-spacing: 0.04em;
+        }
+
+        .btn:active { transform: scale(0.97); }
+        .btn:hover { opacity: 0.85; }
+        .btn-primary  { background: var(--accent);  color: #0d0d0f; }
+        .btn-secondary { background: transparent; color: var(--accent2); border: 1px solid var(--accent2); }
+        .btn-danger   { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+        .btn-success  { background: transparent; color: var(--success); border: 1px solid var(--success); }
+
+        svg#topo { width: 100%; height: 280px; display: block; }
+
+        .node circle {
+            fill: var(--bg);
+            stroke: var(--muted);
+            stroke-width: 1.5;
+            transition: all 0.3s;
+        }
+
+        .node.host circle { stroke: var(--accent2); }
+        .node.active circle { fill: var(--accent); stroke: var(--accent); }
+        .node.host.active circle { fill: var(--accent2); stroke: var(--accent2); }
+        .node.blocked circle { fill: rgba(248,113,113,0.15); stroke: var(--danger); stroke-dasharray: 4 2; }
+
+        .node text {
+            fill: var(--muted);
+            font-family: var(--mono);
+            font-size: 11px;
+            text-anchor: middle;
+            dominant-baseline: middle;
+            pointer-events: none;
+            transition: fill 0.3s;
+        }
+
+        .node.active text { fill: #0d0d0f; font-weight: 600; }
+        .node.blocked text { fill: var(--danger); }
+
+        .link { stroke: var(--border); stroke-width: 1.5; transition: all 0.3s; }
+        .link.active { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: 6 3; animation: dash 1.2s linear infinite; }
+        .link.blocked { stroke: var(--danger); stroke-width: 2; stroke-dasharray: 4 4; }
+
+        @keyframes dash { to { stroke-dashoffset: -18; } }
+
+        #pathDisplay {
+            font-family: var(--mono);
+            font-size: 13px;
+            color: var(--muted);
+            min-height: 40px;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .hop { background: var(--bg); border: 1px solid var(--border); color: var(--text); padding: 5px 12px; border-radius: 5px; font-size: 12px; }
+        .hop.active-hop { border-color: var(--accent); color: var(--accent); }
+        .arrow { color: var(--muted); font-size: 14px; }
+
+        .tag { font-size: 10px; padding: 2px 8px; border-radius: 4px; margin-right: 6px; font-family: var(--mono); }
+        .tag-success { color: var(--success); border: 1px solid var(--success); }
+        .tag-error   { color: var(--danger);  border: 1px solid var(--danger); }
+        .tag-warn    { color: var(--warning); border: 1px solid var(--warning); }
+
+        /* Firewall blocked banner */
+        .blocked-banner {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            background: rgba(248,113,113,0.07);
+            border: 1px solid rgba(248,113,113,0.3);
+            border-radius: 8px;
+            padding: 12px 16px;
+            font-family: var(--mono);
+            font-size: 12px;
+            color: var(--danger);
+        }
+
+        .blocked-banner .icon { font-size: 18px; }
+        .blocked-banner .msg { flex: 1; line-height: 1.6; }
+        .blocked-banner .msg span { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
+
+        .table-wrap { overflow-x: auto; }
+
+        table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; }
+        th { color: var(--muted); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-weight: 400; letter-spacing: 0.06em; font-size: 10px; text-transform: uppercase; }
+        td { padding: 7px 10px; border-bottom: 1px solid rgba(30,30,46,0.6); color: var(--text); }
+        tr:hover td { background: rgba(94,234,212,0.03); }
+
+        .sw-badge { display: inline-block; background: rgba(129,140,248,0.1); color: var(--accent2); border-radius: 4px; padding: 1px 6px; }
+        .pri-high { color: var(--danger); }
+        .pri-low  { color: var(--muted); }
+        .action-out  { color: var(--accent); }
+        .action-ctrl { color: var(--muted); }
+        .action-drop { color: var(--danger); font-weight: 600; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+
+    <header>
+        <div class="logo">
+            <svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><line x1="7" y1="12" x2="17" y2="6"/><line x1="7" y1="12" x2="17" y2="18"/></svg>
+        </div>
+        <h1>SDN Path Tracer</h1>
+        <span class="badge">OpenFlow 1.3</span>
+    </header>
+
+    <!-- Controls -->
+    <div class="card">
+        <div class="card-label">Trace Configuration</div>
+        <div class="controls-row">
+            <div class="field">
+                <label>Source</label>
+                <select id="src">
+                    <option value="00:00:00:00:00:01">h1 — 10.0.0.1</option>
+                    <option value="00:00:00:00:00:02">h2 — 10.0.0.2</option>
+                    <option value="00:00:00:00:00:03">h3 — 10.0.0.3</option>
+                    <option value="00:00:00:00:00:04">h4 — 10.0.0.4</option>
+                </select>
+            </div>
+            <div class="field">
+                <label>Destination</label>
+                <select id="dst">
+                    <option value="00:00:00:00:00:01">h1 — 10.0.0.1</option>
+                    <option value="00:00:00:00:00:02" selected>h2 — 10.0.0.2</option>
+                    <option value="00:00:00:00:00:03">h3 — 10.0.0.3</option>
+                    <option value="00:00:00:00:00:04">h4 — 10.0.0.4</option>
+                </select>
+            </div>
+            <button class="btn btn-primary" onclick="tracePath()">Trace Path</button>
+            <button class="btn btn-secondary" onclick="loadFlows()">Load Flows</button>
+        </div>
+    </div>
+
+    <!-- Topology -->
+    <div class="card">
+        <div class="card-label">Network Topology</div>
+        <svg id="topo"></svg>
+    </div>
+
+    <!-- Path Result -->
+    <div class="card">
+        <div class="card-label">Path Result</div>
+        <div id="pathDisplay" style="color:var(--muted); font-family:var(--mono); font-size:12px;">
+            Select hosts and click Trace Path
+        </div>
+    </div>
+
+    <!-- Flow Rules -->
+    <div class="card">
+        <div class="card-label">Flow Table</div>
+        <div class="table-wrap">
+            <div id="flowDisplay" style="color:var(--muted); font-family:var(--mono); font-size:12px;">
+                Click Load Flows to inspect switch flow tables
+            </div>
+        </div>
+    </div>
+
+</div>
+
+<script>
+const PROXY = 'http://localhost:5000';
+
+// Blocked pairs (must match sdn_controller.py)
+const BLOCKED = [
+    ['00:00:00:00:00:01', '00:00:00:00:00:04'],
+    ['00:00:00:00:00:04', '00:00:00:00:00:01'],
+];
+
+function isBlocked(src, dst) {
+    return BLOCKED.some(([s, d]) => s === src && d === dst);
+}
+
+const nodes = [
+    { id: 'h1', type: 'host', label: 'h1', mac: '00:00:00:00:00:01', x: 70,  y: 140 },
+    { id: 's1', type: 'switch', label: 's1', x: 200, y: 140 },
+    { id: 's2', type: 'switch', label: 's2', x: 340, y: 140 },
+    { id: 's3', type: 'switch', label: 's3', x: 480, y: 140 },
+    { id: 's4', type: 'switch', label: 's4', x: 620, y: 140 },
+    { id: 'h4', type: 'host',   label: 'h4', mac: '00:00:00:00:00:04', x: 750, y: 140 },
+    { id: 'h2', type: 'host',   label: 'h2', mac: '00:00:00:00:00:02', x: 340, y: 230 },
+    { id: 'h3', type: 'host',   label: 'h3', mac: '00:00:00:00:00:03', x: 480, y: 230 },
+];
+
+const links = [
+    { src: 'h1', dst: 's1' },
+    { src: 's1', dst: 's2' },
+    { src: 's2', dst: 's3' },
+    { src: 's3', dst: 's4' },
+    { src: 's4', dst: 'h4' },
+    { src: 's2', dst: 'h2' },
+    { src: 's3', dst: 'h3' },
+];
+
+function drawTopology(activePath = [], blockedNodes = []) {
+    const svg = document.getElementById('topo');
+    svg.innerHTML = '';
+
+    links.forEach(l => {
+        const s = nodes.find(n => n.id === l.src);
+        const d = nodes.find(n => n.id === l.dst);
+        const active = activePath.includes(l.src) && activePath.includes(l.dst);
+        const blocked = blockedNodes.includes(l.src) && blockedNodes.includes(l.dst);
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', s.x); line.setAttribute('y1', s.y);
+        line.setAttribute('x2', d.x); line.setAttribute('y2', d.y);
+        line.setAttribute('class', active ? 'link active' : blocked ? 'link blocked' : 'link');
+        svg.appendChild(line);
+    });
+
+    nodes.forEach(n => {
+        const isActive = activePath.includes(n.id);
+        const isBlocked = blockedNodes.includes(n.id);
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', `node ${n.type}${isActive ? ' active' : ''}${isBlocked ? ' blocked' : ''}`);
+
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', n.x); circle.setAttribute('cy', n.y);
+        circle.setAttribute('r', n.type === 'host' ? 18 : 22);
+        g.appendChild(circle);
+
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', n.x); text.setAttribute('y', n.y);
+        text.textContent = n.label;
+        g.appendChild(text);
+
+        svg.appendChild(g);
+    });
+}
+
+async function tracePath() {
+    const src = document.getElementById('src').value;
+    const dst = document.getElementById('dst').value;
+    const display = document.getElementById('pathDisplay');
+
+    if (src === dst) {
+        display.innerHTML = '<span class="tag tag-error">ERR</span> Source and destination must differ';
+        return;
+    }
+
+    // Check firewall block first
+    if (isBlocked(src, dst)) {
+        const srcNode = nodes.find(n => n.mac === src);
+        const dstNode = nodes.find(n => n.mac === dst);
+        drawTopology([], [srcNode?.id, dstNode?.id]);
+
+        display.innerHTML = `
+            <div class="blocked-banner" style="width:100%">
+                <span class="icon">🚫</span>
+                <div class="msg">
+                    <strong>CONNECTION BLOCKED BY FIREWALL</strong>
+                    <span>Traffic from ${srcNode?.label} (${src}) → ${dstNode?.label} (${dst}) is denied by access control policy.</span>
+                    <span style="margin-top:6px; color:var(--warning)">DROP rule installed on all switches · Priority 10</span>
+                </div>
+                <button class="btn btn-success" onclick="unblockPair('${src}','${dst}')">Unblock</button>
+            </div>`;
+        return;
+    }
+
+    display.innerHTML = '<span style="color:var(--muted)">resolving path...</span>';
+
+    try {
+        const res = await fetch(`${PROXY}/switches`);
+        const switches = await res.json();
+
+        let pathNodes = [];
+        const srcNode = nodes.find(n => n.mac === src);
+        const dstNode = nodes.find(n => n.mac === dst);
+        if (srcNode) pathNodes.push(srcNode.id);
+
+        for (const sw of switches) {
+            const fRes = await fetch(`${PROXY}/flows/${sw}`);
+            const fData = await fRes.json();
+            const flows = fData[sw] || [];
+            for (const flow of flows) {
+                const m = flow.match || {};
+                const srcMatch = m.dl_src === src || m.eth_src === src;
+                const dstMatch = m.dl_dst === dst || m.eth_dst === dst;
+                if (srcMatch && dstMatch && !pathNodes.includes(`s${sw}`)) {
+                    pathNodes.push(`s${sw}`);
+                }
+            }
+        }
+
+        if (dstNode) pathNodes.push(dstNode.id);
+
+        if (pathNodes.length > 2) {
+            drawTopology(pathNodes);
+            let html = `<span class="tag tag-success">FOUND</span>`;
+            pathNodes.forEach((nodeId, i) => {
+                const n = nodes.find(x => x.id === nodeId);
+                html += `<span class="hop active-hop">${n ? n.label : nodeId}</span>`;
+                if (i < pathNodes.length - 1) html += `<span class="arrow">→</span>`;
+            });
+            html += `<span style="color:var(--muted); font-size:11px; margin-left:8px">${pathNodes.length} hops</span>`;
+            display.innerHTML = html;
+        } else {
+            drawTopology([]);
+            display.innerHTML = '<span class="tag tag-warn">NONE</span> No flow rules found — run pingall in Mininet first';
+        }
+    } catch (e) {
+        display.innerHTML = '<span class="tag tag-error">ERR</span> Cannot reach proxy — run python3 proxy.py';
+    }
+}
+
+async function unblockPair(src, dst) {
+    try {
+        await fetch(`${PROXY}/unblock`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({src, dst})
+        });
+        // Remove from local blocked list
+        const idx = BLOCKED.findIndex(([s,d]) => s===src && d===dst);
+        if (idx > -1) BLOCKED.splice(idx, 1);
+        const reverseIdx = BLOCKED.findIndex(([s,d]) => s===dst && d===src);
+        if (reverseIdx > -1) BLOCKED.splice(reverseIdx, 1);
+
+        const srcNode = nodes.find(n => n.mac === src);
+        const dstNode = nodes.find(n => n.mac === dst);
+        drawTopology([]);
+        document.getElementById('pathDisplay').innerHTML =
+            `<span class="tag tag-success">UNBLOCKED</span> ${srcNode?.label} ↔ ${dstNode?.label} connection restored. Run pingall in Mininet to re-establish flows.`;
+    } catch(e) {
+        document.getElementById('pathDisplay').innerHTML =
+            '<span class="tag tag-error">ERR</span> Could not unblock — proxy not reachable';
+    }
+}
+
+async function loadFlows() {
+    const display = document.getElementById('flowDisplay');
+    display.innerHTML = '<span style="color:var(--muted)">fetching flow tables...</span>';
+
+    try {
+        const res = await fetch(`${PROXY}/switches`);
+        const switches = await res.json();
+
+        let html = `<table><thead><tr>
+            <th>Switch</th><th>Priority</th><th>Match</th><th>Action</th><th>Pkts</th>
+        </tr></thead><tbody>`;
+
+        for (const sw of switches) {
+            const fRes = await fetch(`${PROXY}/flows/${sw}`);
+            const fData = await fRes.json();
+            const flows = fData[sw] || [];
+
+            flows.forEach(flow => {
+                const match = JSON.stringify(flow.match || {}).replace(/"/g, '');
+                const rawActions = flow.actions || [];
+                const actionStr = rawActions.length === 0 ? 'DROP' : rawActions.join(', ');
+                const actionClass = rawActions.length === 0 ? 'action-drop'
+                    : actionStr.includes('CONTROLLER') ? 'action-ctrl' : 'action-out';
+                const priClass = flow.priority >= 10 ? 'pri-high' : flow.priority === 0 ? 'pri-low' : '';
+
+                html += `<tr>
+                    <td><span class="sw-badge">s${sw}</span></td>
+                    <td class="${priClass}">${flow.priority}</td>
+                    <td style="color:var(--muted); max-width:320px; word-break:break-all">${match}</td>
+                    <td class="${actionClass}">${actionStr}</td>
+                    <td style="color:var(--muted)">${flow.packet_count}</td>
+                </tr>`;
+            });
+        }
+
+        html += '</tbody></table>';
+        display.innerHTML = html;
+    } catch (e) {
+        display.innerHTML = '<span class="tag tag-error">ERR</span> Cannot reach proxy';
+    }
+}
+
+drawTopology();
+</script>
+</body>
+</html>
