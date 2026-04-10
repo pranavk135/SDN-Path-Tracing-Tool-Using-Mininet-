@@ -28,8 +28,12 @@ def trace_path(src_mac, dst_mac):
     for sw, flows in all_flows.items():
         for flow in flows:
             match = flow.get('match', {})
+<<<<<<< HEAD
             if (match.get('dl_src') == src_mac or match.get('eth_src') == src_mac) and \
    (match.get('dl_dst') == dst_mac or match.get('eth_dst') == dst_mac):
+=======
+            if match.get('dl_src') == src_mac and match.get('dl_dst') == dst_mac:
+>>>>>>> 794e94a539d1549ef99e3a67b766bf8aedb6a73b
                 current_switch = sw
                 break
         if current_switch:

@@ -1,11 +1,19 @@
+<<<<<<< HEAD
 from flask import Flask, jsonify, request
+=======
+from flask import Flask, jsonify
+>>>>>>> 794e94a539d1549ef99e3a67b766bf8aedb6a73b
 from flask_cors import CORS
 import requests
 
 app = Flask(__name__)
 CORS(app)
 
+<<<<<<< HEAD
 RYU = "http://localhost:8080"
+=======
+RYU = "http://localhost:8080"  # Ryu REST API
+>>>>>>> 794e94a539d1549ef99e3a67b766bf8aedb6a73b
 
 @app.route('/switches')
 def switches():
@@ -15,6 +23,7 @@ def switches():
 def flows(dpid):
     return jsonify(requests.get(f"{RYU}/stats/flow/{dpid}").json())
 
+<<<<<<< HEAD
 @app.route('/blocked')
 def get_blocked():
     """Return currently blocked MAC pairs"""
@@ -44,5 +53,7 @@ def unblock():
 
     return jsonify({'status': 'unblocked', 'src': src, 'dst': dst})
 
+=======
+>>>>>>> 794e94a539d1549ef99e3a67b766bf8aedb6a73b
 if __name__ == '__main__':
     app.run(port=5000)
