@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SDN Path Tracer</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #1a1a2e; color: #eee; margin: 0; padding: 20px; }
+        h1 { color: #00d4ff; text-align: center; }
+        .container { max-width: 900px; margin: 0 auto; }
+        .controls { background: #16213e; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+        .controls label { display: block; margin-bottom: 5px; color: #aaa; }
+        select, button { padding: 10px; margin: 5px; border-radius: 5px; border: none; }
+        select { background: #0f3460; color: #fff; width: 200px; }
+        button { background: #00d4ff; color: #000; font-weight: bold; cursor: pointer; width: 150px; }
+        button:hover { background: #00b8d9; }
+        .topology { background: #16213e; padding: 20px; border-radius: 10px; margin-bottom: 20px; }
+        svg { width: 100%; height: 350px; }
+        .node circle { fill: #0f3460; stroke: #00d4ff; stroke-width: 2; }
+        .node.host circle { fill: #1a472a; stroke: #00ff88; }
+        .node.active circle { fill: #00d4ff; stroke: #fff; }
+        .node text { fill: #fff; font-size: 12px; text-anchor: middle; dy: 4px; }
+        .link { stroke: #444; stroke-width: 2; }
+        .link.active { stroke: #00d4ff; stroke-width: 4; animation: pulse 1s infinite; }
+        @keyframes pulse { 0%,100% { stroke-opacity:1; } 50% { stroke-opacity:0.4; } }
+        .path-result { background: #16213e; padding: 20px; border-radius: 10px; }
+        .hop { display: inline-block; background: #0f3460; padding: 8px 15px; border-radius: 20px; margin: 5px; border: 1px solid #00d4ff; }
+        .arrow { display: inline-block; color: #00d4ff; font-size: 20px; margin: 0 5px; }
+        .flows { background: #16213e; padding: 20px; border-radius: 10px; margin-top: 20px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th { background: #0f3460; padding: 8px; text-align: left; color: #00d4ff; }
+        td { padding: 8px; border-bottom: 1px solid #333; }
+        .status { text-align: center; color: #aaa; padding: 10px; }
+        .error { color: #ff4444; }
+        .success { color: #00ff88; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🔍 SDN Path Tracer</h1>
+
+    <div class="controls">
+        <div style="display:flex; gap:20px; align-items:flex-end; flex-wrap:wrap;">
+            <div>
+                <label>Source Host</label>
+                <select id="src">
+                    <option value="00:00:00:00:00:01">h1 (10.0.0.1)</option>
+                    <option value="00:00:00:00:00:02">h2 (10.0.0.2)</option>
+                    <option value="00:00:00:00:00:03">h3 (10.0.0.3)</option>
+                    <option value="00:00:00:00:00:04">h4 (10.0.0.4)</option>
+                </select>
+            </div>
+            <div>
+                <label>Destination Host</label>
+                <select id="dst">
+                    <option value="00:00:00:00:00:01">h1 (10.0.0.1)</option>
+                    <option value="00:00:00:00:00:02" selected>h2 (10.0.0.2)</option>
+                    <option value="00:00:00:00:00:03">h3 (10.0.0.3)</option>
+                    <option value="00:00:00:00:00:04">h4 (10.0.0.4)</option>
+                </select>
+            </div>
+            <button onclick="tracePath()">Trace Path</button>
+            <button onclick="loadFlows()" style="background:#ff6b6b;">Load Flows</button>
+        </div>
+    </div>
+
+    <div class="topology">
+        <h3 style="color:#00d4ff; margin-top:0;">Network Topology</h3>
+        <svg id="topo"></svg>
+    </div>
+
+    <div class="path-result">
+        <h3 style="color:#00d4ff; margin-top:0;">Path Result</h3>
+        <div id="pathDisplay" class="status">Select source and destination, then click Trace Path</div>
+    </div>
+
+    <div class="flows">
+        <h3 style="color:#00d4ff; margin-top:0;">Flow Rules</h3>
+        <div id="flowDisplay" class="status">Click "Load Flows" to see current flow rules</div>
+    </div>
+</div>
+
+<script>
+const PROXY = 'http://localhost:5000';
+
+const nodes = [
+    { id: 'h1', type: 'host', label: 'h1', mac: '00:00:00:00:00:01', x: 80,  y: 175 },
+    { id: 's1', type: 'switch', label: 's1', x: 220, y: 175 },
+    { id: 's2', type: 'switch', label: 's2', x: 360, y: 175 },
+    { id: 's3', type: 'switch', label: 's3', x: 500, y: 175 },
+    { id: 's4', type: 'switch', label: 's4', x: 640, y: 175 },
+    { id: 'h2', type: 'host', label: 'h2', mac: '00:00:00:00:00:02', x: 360, y: 290 },
+    { id: 'h3', type: 'host', label: 'h3', mac: '00:00:00:00:00:03', x: 500, y: 290 },
+    { id: 'h4', type: 'host', label: 'h4', mac: '00:00:00:00:00:04', x: 780, y: 175 },
+];
+
+const links = [
+    { src: 's1', dst: 's2' },
+    { src: 's2', dst: 's3' },
+    { src: 's3', dst: 's4' },
+    { src: 'h1', dst: 's1' },
+    { src: 'h2', dst: 's2' },
+    { src: 'h3', dst: 's3' },
+    { src: 'h4', dst: 's4' },
+];
+
+function drawTopology(activePath = []) {
+    const svg = document.getElementById('topo');
+    svg.innerHTML = '';
+
+    links.forEach(l => {
+        const src = nodes.find(n => n.id === l.src);
+        const dst = nodes.find(n => n.id === l.dst);
+        const isActive = activePath.includes(l.src) && activePath.includes(l.dst);
+        const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+        line.setAttribute('x1', src.x); line.setAttribute('y1', src.y);
+        line.setAttribute('x2', dst.x); line.setAttribute('y2', dst.y);
+        line.setAttribute('class', isActive ? 'link active' : 'link');
+        svg.appendChild(line);
+    });
+
+    nodes.forEach(n => {
+        const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        g.setAttribute('class', `node ${n.type} ${activePath.includes(n.id) ? 'active' : ''}`);
+        const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        circle.setAttribute('cx', n.x); circle.setAttribute('cy', n.y);
+        circle.setAttribute('r', n.type === 'host' ? 20 : 25);
+        g.appendChild(circle);
+        const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', n.x); text.setAttribute('y', n.y);
+        text.textContent = n.label;
+        g.appendChild(text);
+        svg.appendChild(g);
+    });
+}
+
+async function tracePath() {
+    const src = document.getElementById('src').value;
+    const dst = document.getElementById('dst').value;
+    const display = document.getElementById('pathDisplay');
+
+    if (src === dst) {
+        display.innerHTML = '<span class="error">Source and destination must be different!</span>';
+        return;
+    }
+
+    display.innerHTML = 'Tracing path...';
+
+    try {
+        const res = await fetch(`${PROXY}/switches`);
+        const switches = await res.json();
+
+        let pathNodes = [];
+        const srcNode = nodes.find(n => n.mac === src);
+        const dstNode = nodes.find(n => n.mac === dst);
+        if (srcNode) pathNodes.push(srcNode.id);
+
+        for (const sw of switches) {
+            const fRes = await fetch(`${PROXY}/flows/${sw}`);
+            const fData = await fRes.json();
+            const flows = fData[sw] || [];
+
+            for (const flow of flows) {
+                const match = flow.match || {};
+                if (match.dl_src === src && match.dl_dst === dst) {
+                    if (!pathNodes.includes(`s${sw}`)) {
+                        pathNodes.push(`s${sw}`);
+                    }
+                }
+            }
+        }
+
+        if (dstNode) pathNodes.push(dstNode.id);
+
+        if (pathNodes.length > 2) {
+            drawTopology(pathNodes);
+            let html = '';
+            pathNodes.forEach((node, i) => {
+                const n = nodes.find(x => x.id === node);
+                html += `<span class="hop">${n ? n.label : node}</span>`;
+                if (i < pathNodes.length - 1) html += '<span class="arrow">→</span>';
+            });
+            display.innerHTML = `<div class="success">Path found! (${pathNodes.length} hops)</div><br>${html}`;
+        } else {
+            display.innerHTML = '<span class="error">No flow rules found. Run "pingall" in Mininet first!</span>';
+            drawTopology([]);
+        }
+    } catch (e) {
+        display.innerHTML = `<span class="error">Cannot connect to proxy. Run: python3 proxy.py</span>`;
+    }
+}
+
+async function loadFlows() {
+    const display = document.getElementById('flowDisplay');
+    display.innerHTML = 'Loading...';
+
+    try {
+        const res = await fetch(`${PROXY}/switches`);
+        const switches = await res.json();
+
+        let html = '<table><tr><th>Switch</th><th>Priority</th><th>Match</th><th>Action</th><th>Packets</th></tr>';
+
+        for (const sw of switches) {
+            const fRes = await fetch(`${PROXY}/flows/${sw}`);
+            const fData = await fRes.json();
+            const flows = fData[sw] || [];
+
+            flows.forEach(flow => {
+                const match = JSON.stringify(flow.match || {});
+                const actions = (flow.actions || []).join(', ');
+                html += `<tr>
+                    <td>s${sw}</td>
+                    <td>${flow.priority}</td>
+                    <td>${match}</td>
+                    <td>${actions}</td>
+                    <td>${flow.packet_count}</td>
+                </tr>`;
+            });
+        }
+
+        html += '</table>';
+        display.innerHTML = html;
+    } catch (e) {
+        display.innerHTML = `<span class="error">Cannot connect to proxy. Run: python3 proxy.py</span>`;
+    }
+}
+
+drawTopology();
+</script>
+</body>
+</html>
